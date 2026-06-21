@@ -38,9 +38,12 @@ def track_daily_usage(model_name):
 def clean_markdown_artifacts(text):
     if not text: return ""
     text = text.replace("```text", "").replace("```html", "").replace("```", "").replace("**", "")
+    text = text.replace("<br>", "").replace("<br/>", "").replace("<br >", "")
     text = re.sub(r'-{3,}', '', text)
     text = re.sub(r'#{1,}', '', text)
     text = re.sub(r'\[Part\s*[12][^\]]*\]', '', text, flags=re.IGNORECASE)
+    # 선택지(①~⑤) 사이의 불필요한 빈 줄(엔터) 제거
+    text = re.sub(r'\n\s*\n\s*([①②③④⑤])', r'\n\1', text)
     text = re.sub(r'\n{3,}', '\n\n', text)
     return text.strip()
 
@@ -214,7 +217,7 @@ def main():
     passages = re.split(r'(?=\n\s*(?:\[?지문\s*\d+\]?|\d+[\.\)]\s+))', text_to_split)
     passages = [p.strip() for p in passages if p.strip()]
     
-    chunk_size = 3 
+    chunk_size = 1 # AI 게으름 방지: 어떤 파트든 무조건 1지문씩만 출제하여 누락을 완벽 방지
     chunks = [passages[i:i + chunk_size] for i in range(0, len(passages), chunk_size)]
     
     print(f"\n🚀 총 {len(passages)}개 지문을 {chunk_size}개씩, 총 {len(chunks)}세트로 나누어 진행합니다.")
