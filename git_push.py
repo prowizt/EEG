@@ -32,20 +32,8 @@ def main():
     print("\n🔍 현재 상태 확인:")
     run_command("git status -s")
 
-    # 2. 커밋 메시지 입력 (윈도우 CMD 한글 입력 버그를 우회하기 위해 GUI 팝업 사용)
-    try:
-        import tkinter as tk
-        from tkinter import simpledialog
-        root = tk.Tk()
-        root.withdraw()
-        root.attributes('-topmost', True) # 팝업이 뒤로 숨지 않도록
-        commit_message = simpledialog.askstring("GitHub 백업", "📝 백업(커밋) 메시지를 한글로 편하게 입력하세요:", parent=root)
-        root.destroy()
-        
-        if commit_message:
-            commit_message = commit_message.strip()
-    except Exception:
-        commit_message = input("\n📝 백업(커밋) 메시지를 입력하세요 (한글 가능): ").strip()
+    # 2. 커밋 메시지 입력
+    commit_message = input("\n📝 백업(커밋) 메시지를 입력하세요 (한글 가능): ").strip()
     
     if not commit_message:
         print("❌ 커밋 메시지가 입력되지 않았습니다. 중단합니다.")
@@ -91,17 +79,4 @@ def main():
     input("\n💡 엔터키를 누르면 백업 창이 닫힙니다...")
 
 if __name__ == "__main__":
-    # Windows 환경에서 새 콘솔 팝업으로 분기 재구동 처리
-    if sys.platform == "win32" and "--child" not in sys.argv:
-        script_path = os.path.abspath(__file__)
-        # 'python' 대신 현재 실행에 사용 중인 python.exe 경로(sys.executable)를 사용하여 경로 누락 에러를 차단합니다.
-        # 이중 실행 시에도 작업 디렉토리(cwd)를 스크립트 경로로 명시합니다.
-        script_dir = os.path.dirname(script_path)
-        subprocess.Popen(
-            [sys.executable, script_path, "--child"], 
-            creationflags=subprocess.CREATE_NEW_CONSOLE,
-            cwd=script_dir
-        )
-        sys.exit(0) # 기존 안티그래비티 터미널의 부모 프로세스는 즉시 종료
-        
     main()
