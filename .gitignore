@@ -1,0 +1,19 @@
+# 환경 변수 (API 키 포함 - 깃허브 업로드 절대 금지)
+.env
+
+# API 일일 사용량 로그
+.api_usage_log.txt
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# 가상 환경
+.venv/
+venv/
+env/
+
+# OS 자동 생성 파일
+.DS_Store
+Thumbs.db
