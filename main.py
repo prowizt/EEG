@@ -77,7 +77,7 @@ def save_document(title, content, filename, template_name="양식지.docx"):
 
 # --- API 호출 도우미 함수 ---
 def call_gemini(prompt, instruction, model_name, is_review=False):
-    max_retries = 3 # 🚨 503 에러 튕김 방지: 초안/검수 상관없이 무조건 3회 끈질기게 재시도!
+    max_retries = 5 # 🚨 무료 RPM 제한 방어: 재시도 횟수 5회로 증가
     for attempt in range(max_retries):
         try:
             temp = 0.3 if is_review else 0.7
@@ -96,8 +96,9 @@ def call_gemini(prompt, instruction, model_name, is_review=False):
             error_msg = str(e)
             if "503" in error_msg or "429" in error_msg:
                 if attempt < max_retries - 1:
-                    print(f"   ⚠️ 서버 일시 지연({attempt+1}/{max_retries}). 5초 후 재시도합니다...")
-                    time.sleep(5)
+                    wait_time = 20 if "429" in error_msg else 5 # 429(RPM 초과) 시 20초 대기
+                    print(f"   ⚠️ API 호출 제한(RPM) 또는 지연 방어 중({attempt+1}/{max_retries}). {wait_time}초 후 안전하게 재시도합니다...")
+                    time.sleep(wait_time)
                     continue
             raise e
     return None
@@ -217,7 +218,7 @@ def main():
     passages = re.split(r'(?=\n\s*(?:\[?지문\s*\d+\]?|\d+[\.\)]\s+))', text_to_split)
     passages = [p.strip() for p in passages if p.strip()]
     
-    chunk_size = 1 # AI 게으름 방지: 어떤 파트든 무조건 1지문씩만 출제하여 누락을 완벽 방지
+    chunk_size = 1 # AI 과부하 및 할루시네이션 완벽 차단을 위해 무조건 1지문씩 처리
     chunks = [passages[i:i + chunk_size] for i in range(0, len(passages), chunk_size)]
     
     print(f"\n🚀 총 {len(passages)}개 지문을 {chunk_size}개씩, 총 {len(chunks)}세트로 나누어 진행합니다.")
@@ -238,50 +239,34 @@ def main():
         expected_q_count = len(chunk) * q_per_passage
         end_q_number = global_q_number + expected_q_count - 1
         
-        print(f"   - ✍️ 1차 문제 출제 중... (목표: {global_q_number}번 ~ {end_q_number}번, 지문 {start_p_number}번~)")
+        print(f"   - ✍️ 1-Pass 문제 출제 및 검수 통합 진행 중... (목표: {global_q_number}번 ~ {end_q_number}번, 지문 {start_p_number}번~)")
         current_usage = track_daily_usage(selected_model) 
         
-        # 🚨 [1차 문제 출제] 해설지 양식 통일 지시 추가
+        # 🚨 [1-Pass 통합 프롬프트] 초안 + 검수(양식) 병합
         enhanced_prompt = (
-            f"다음 {len(chunk)}개의 지문을 분석하여 지침에 명시된 문제 유형 중 **{type_desc}** 생성해 주세요.\n"
-            f"🚨 절대 주의사항:\n"
+            f"당신은 고교 영어 시험 출제위원장입니다. 다음 {len(chunk)}개의 지문을 분석하여 지침에 명시된 문제 유형 중 **{type_desc}** 생성해 주세요.\n"
+            f"🚨 절대 금지 및 출력 양식 강제 사항 🚨\n"
             f"1. 각 지문당 지정된 유형으로 {q_per_passage}문제씩, 총 **{expected_q_count}문제**를 반드시 출력해야 합니다.\n"
             f"2. 문제 번호는 {global_q_number}번부터 {end_q_number}번까지 빠짐없이 순서대로 매기세요.\n"
-            f"3. 🛑 [지문 번호 준수] 각 지문 위에 제목을 달 때, 반드시 **[지문 {start_p_number}]** 부터 시작해서 순차적으로 번호를 매기세요. (예: 이번 세트는 [지문 {start_p_number}], [지문 {start_p_number+1}]... 순서임)\n"
-            f"4. [원문 누락 절대 금지] [지문 N] 제목 아래에 영어 원문 전체를 100% 그대로 출력하세요.\n"
-            f"5. 🛑 [해설지 출력 양식 강제] 해설지 통일을 위해 임의로 표([정답표] 등)를 그리지 마세요. 모든 해설은 오직 'N. 정답: ◯ (간략한 핵심 이유)' 형태로만 통일하여 출력하세요.\n\n"
+            f"3. 🛑 [지문 번호 준수] 지문 위에 제목을 달 때, 반드시 **[지문 {start_p_number}]** 이라고 명시하세요.\n"
+            f"4. [원문 사수] ===문제=== 파트에서 [지문 N] 제목 아래에 영어 원문 전체를 100% 그대로 출력하세요.\n"
+            f"5. 🛑 [수다 절대 금지 및 진짜 요약 작성] ===브리핑=== 파트에는 '네, 만들겠습니다' 등의 인사말을 단 한 글자도 쓰지 마세요. 대신, 지문을 직접 읽고 파악하여 반드시 '[지문 {start_p_number}] (요약 내용)'의 형식으로 1~2줄의 '진짜 요약 문장'을 새로 작성하세요.\n"
+            f"6. 🛑 [해설지 양식 통일] ===해설=== 파트에는 [정답표]를 만들거나 지문 분석을 다시 적지 마세요. 무조건 아래 양식으로 번호 순서대로 나열만 하세요.\n"
+            f"   N. 정답: ◯ (간략한 핵심 이유 1~2줄)\n"
+            f"7. 🛑 오직 아래 3개의 구분자만 사용하여 문서를 정확히 3등분으로 출력하세요.\n"
+            f"===브리핑===\n"
+            f"[지문 {start_p_number}] (요약 내용 작성)\n"
+            f"===문제===\n"
+            f"(지문 및 문제 작성)\n"
+            f"===해설===\n"
+            f"(정답 및 해설 작성)\n\n"
             f"{chunk_text}"
         )
         
         try:
-            draft_result = call_gemini(enhanced_prompt, instruction, selected_model)
+            final_result = call_gemini(enhanced_prompt, instruction, selected_model)
         except Exception as e:
-            print(f"❌ 초안 오류 발생: {e}")
-            print("⚠️ 작업을 즉시 중단합니다.")
-            return
-
-        print("   - 🔍 AI 검수위원의 논리 검토 중...")
-        current_usage = track_daily_usage(selected_model) 
-        
-        # 🚨 [2차 검수] 수다 차단 + 앵무새 복붙 방지 및 해설지 통일
-        review_instruction = (
-            "당신은 고교 영어 검수위원장입니다. 초안의 오류를 수정하여 최종본만 출력하세요.\n"
-            "🚨 절대 금지 및 출력 양식 강제 🚨\n"
-            "1. 🛑 [수다 절대 금지 및 진짜 요약 작성] ===브리핑=== 파트에는 '검토하였습니다' 등의 인사말을 단 한 글자도 쓰지 마세요.\n"
-            "   대신, 각 지문의 내용을 직접 읽고 파악하여 반드시 1~2줄의 '진짜 요약 문장'을 새로 작성하세요. (절대로 '[지문 N] 요약 내용'이라는 예시 글자를 그대로 앵무새처럼 복사해서 출력하지 마세요!)\n"
-            f"2. [번호 및 수량 엄수] 문제 번호({global_q_number}~{end_q_number})와 지문 번호([지문 {start_p_number}]부터 시작)를 절대로 수정하거나 생략하지 마세요.\n"
-            "3. [지문 사수] ===문제=== 파트에서 영어 원문을 절대로 지우지 마세요.\n"
-            "4. 🛑 [해설지 양식 통일] ===해설=== 파트에는 [정답표]를 만들거나 지문 분석을 다시 적지 마세요. 무조건 아래 양식으로 번호 순서대로 나열만 하세요.\n"
-            "   N. 정답: ◯ (핵심 이유 1~2줄)\n"
-            "5. 오직 아래 3개의 구분자만 사용하세요.\n"
-            "===브리핑===\n"
-            "===문제===\n"
-            "===해설==="
-        )
-        try:
-            final_result = call_gemini(f"다음 초안을 검수하여 최종본을 출력하세요:\n\n{draft_result}", review_instruction, selected_model, is_review=True)
-        except Exception as e:
-            print(f"❌ 검수 중 오류 발생: {e}")
+            print(f"❌ 오류 발생: {e}")
             print("⚠️ 작업을 즉시 중단합니다.")
             return
 
@@ -301,7 +286,11 @@ def main():
 
     print("\n✨ 모든 세트 완료. 폴더를 생성하고 파일을 조립합니다...")
     today_str = datetime.date.today().isoformat()
-    folder_name = f"{today_str}-{exam_title}"
+    result_dir = "Result"
+    if not os.path.exists(result_dir):
+        os.makedirs(result_dir)
+        
+    folder_name = os.path.join(result_dir, f"{today_str}-{exam_title}")
     
     if not os.path.exists(folder_name):
         os.makedirs(folder_name)
